@@ -274,7 +274,7 @@ Use standard Markdown with special placeholders:
 
 - `$ARGUMENTS`: User-provided arguments
 - `{SCRIPT}`: Replaced with script path during registration
-- `__SPECKIT_COMMAND_<NAME>__`: Replaced with the invocation of another command, rendered using the active integration's separator (see [Referencing other commands](#referencing-other-commands))
+- `__SPECKIT_COMMAND_<NAME>__` / `__SPECKIT_COMMAND(<command.id>)__`: Replaced with the invocation of another command, rendered using the active integration's separator (see [Referencing other commands](#referencing-other-commands))
 
 **Example**:
 
@@ -294,9 +294,9 @@ echo "Running with args: $args"
 
 A command body is a *template* that Spec Kit renders once per agent. Different agents invoke commands with different surface syntax — for example `/speckit.plan` (dot separator) or `/speckit-plan` (hyphen separator). Some agents also use different prefixes in skills mode (e.g. Kimi `/skill:speckit-plan`, Codex/ZCode `$speckit-plan`). So when you reference a sibling command from a body, **do not hard-code a literal invocation** like `/speckit.my-ext.prepare`. A literal is correct for exactly one agent and breaks on the rest.
 
-Instead use the agent-neutral token `__SPECKIT_COMMAND_<NAME>__`. Spec Kit resolves it to a `/speckit<separator>...` invocation using the active integration's `invoke_separator` (and integrations may post-process that further in skills output).
+Instead use one of the two agent-neutral token forms. Spec Kit resolves either to a `/speckit<separator>...` invocation using the active integration's `invoke_separator` (and integrations may post-process that further in skills output).
 
-Encode the command name in upper case, dropping the `speckit.` prefix and turning each dotted segment separator into an underscore:
+**Uppercase form** — `__SPECKIT_COMMAND_<NAME>__`. Encode the command name in upper case, dropping the `speckit.` prefix and turning each dotted segment separator into an underscore:
 
 | Command file | Token |
 | --- | --- |
@@ -304,7 +304,15 @@ Encode the command name in upper case, dropping the `speckit.` prefix and turnin
 | `speckit.bug.fix.md` | `__SPECKIT_COMMAND_BUG_FIX__` |
 | `speckit.git.commit.md` | `__SPECKIT_COMMAND_GIT_COMMIT__` |
 
-The resolver maps each underscore back to the active agent's separator, so use tokens to reference commands whose name segments are single words. (Command names are dotted segments like `git.commit`; the token scheme rebuilds those dots and does not carry hyphens within a segment.)
+The resolver maps each underscore back to the active agent's separator. This form only works for commands whose name segments are single words — an underscore can't unambiguously represent both a dot boundary and a literal hyphen, so a command like `speckit.agent-context.update` would render wrong (e.g. `/speckit.agent.context.update` instead of `/speckit.agent-context.update`). If a segment of the command name you're referencing contains a hyphen, use the verbatim form below instead.
+
+**Verbatim form** — `__SPECKIT_COMMAND(<command.id>)__`. Carries the full dotted command ID literally, so hyphens inside a segment survive:
+
+| Command file | Token |
+| --- | --- |
+| `speckit.agent-context.update.md` | `__SPECKIT_COMMAND(speckit.agent-context.update)__` |
+
+Only the dots are rewritten to the active separator; hyphens are left as-is (and naturally collapse into `-` when the separator itself is `-`). This form also works for non-hyphenated commands, so it's a safe default whenever you're unsure.
 
 **Example** — a command body that points the user at the next step:
 
@@ -314,15 +322,7 @@ Once the assessment exists, the next step is `__SPECKIT_COMMAND_BUG_FIX__ slug=<
 
 This renders as `/speckit.bug.fix slug=<slug>` for a slash-based agent, `/speckit-bug-fix slug=<slug>` for a skills-based agent, and so on — the author writes it once and it stays portable. The first-party `bug` and `git` extensions use this token exclusively; see `extensions/bug/commands/` for working examples.
 
-> **Current limitation — skills mode.** Token resolution runs in the
-> command-rendering path (`CommandRegistrar`), so it applies when an extension
-> installs *command files*. It does **not** yet run when an extension is
-> registered as *skills* for a skills-based agent: `_register_extension_skills`
-> resolves placeholders and post-processes content but never calls
-> `resolve_command_refs`, so a `__SPECKIT_COMMAND_<NAME>__` token reaches
-> agents such as Codex, ZCode, and Kimi verbatim in that mode. Until that
-> rendering step lands, prefer the token for command-file extensions and avoid
-> relying on it inside skill bodies destined for skills-based agents.
+Both forms resolve in skills mode too: `_register_extension_skills` resolves command-ref tokens (including `$`-prefixed invocations for dollar-skills agents like Codex) before writing `SKILL.md`, so referencing a sibling command works the same whether the active integration installs command files or skills.
 
 ### Script Path Rewriting
 
